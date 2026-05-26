@@ -4,7 +4,6 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.zeebe.http.ZeebeHttpWorkerConfig;
-
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -22,119 +21,76 @@ import javax.annotation.PostConstruct;
 
 /**
  * Helper to load environment variables from a configured URL as JSON map.
- * 
+ *
  * Environment variables might need a M2M / JWT Token config to authorize to load the variables
  *
  * <p>This can be e.g. used to hand over cloud worker configurations.
- *
  */
 public class RemoteEnvironmentVariablesProvider implements EnvironmentVariablesProvider {
 
-  private final ZeebeHttpWorkerConfig config;
-  private final HttpClient client = HttpClient.newHttpClient();
-  private final ObjectMapper objectMapper = new ObjectMapper();
-  
-  // M2M Token / JWT used for Auth0 in Cloud
-  private String cachedM2mToken = null;
+    private final ZeebeHttpWorkerConfig config;
 
-  private Instant lastUpdate = Instant.MIN;
-  private Map<String, String> cachedVariables = null;
-  
-  private static class WorkerVariable {
-    public String key;
-    public String value;
-  }
+    private final HttpClient client = HttpClient.newHttpClient();
 
-  protected RemoteEnvironmentVariablesProvider(ZeebeHttpWorkerConfig config) {
-    this.config = config;
-  }
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
-  public Map<String, String> getVariables() {
-    // if cached values are there and up-to-date, return them
-    if (cachedVariables != null
-        && Duration.between(lastUpdate, Instant.now()).toMillis() < config.getEnvironmentVariablesReloadInterval().toMillis()) {
-      return cachedVariables;
+    // M2M Token / JWT used for Auth0 in Cloud
+    private String cachedM2mToken = null;
+
+    private Instant lastUpdate = Instant.MIN;
+
+    private Map<String, String> cachedVariables = null;
+
+    private static class WorkerVariable {
+
+        public String key;
+
+        public String value;
     }
-    
-    // otherwise reload cache and return the new values
-    try {
-      HttpRequest httpRequest = createHttpRequest();
-      HttpResponse<String> httpResponse = client.send(httpRequest, BodyHandlers.ofString());
-      if (httpResponse.statusCode()==401 || httpResponse.statusCode()==403) {
-        // Token expired - request a new one on the next request
-        cachedM2mToken = null;
-        
-        // and issue a new request
-        httpRequest = createHttpRequest();
-        httpResponse = client.send(httpRequest, BodyHandlers.ofString());
-      }
-      if (httpResponse.statusCode()!=200) {
-        throw new RuntimeException("Could not load environment variables successfully, see HTTP response with status " + httpResponse.statusCode() + ": " + httpResponse);
-      }
-      String jsonResponse = httpResponse.body();
 
-      lastUpdate = Instant.now();
-      cachedVariables = new HashMap<String, String>();
-
-      List<WorkerVariable> variables = new ArrayList<>();
-      if (jsonResponse!=null && !jsonResponse.isBlank()) {
-        variables = objectMapper.readValue(jsonResponse, new TypeReference<List<WorkerVariable>>(){});
-      }
-      for (WorkerVariable workerVariable : variables) {
-        cachedVariables.put(workerVariable.key, workerVariable.value);
-      }
-      
-      return cachedVariables;
-    } catch (Exception e) {
-      throw new RuntimeException(
-          "Could not load variables from '" + config.getEnvironmentVariablesUrl() + "': " + e.getMessage(), e);
+    protected RemoteEnvironmentVariablesProvider(ZeebeHttpWorkerConfig config) {
+        this.config = config;
     }
-  }
 
-  private HttpRequest createHttpRequest() throws IOException, InterruptedException {
-    ArrayList<String> headers = new ArrayList<String>();
-    headers.add("Accept");
-    headers.add("application/json");
-    
-    if (config.isEnvironmentVariablesM2mBaseUrlSet()) {
-      if (cachedM2mToken==null) {
-        refreshM2mToken();
-      }
-      headers.add("Authorization");
-      headers.add(cachedM2mToken);        
+    public Map<String, String> getVariables() {
+        throw new UnsupportedOperationException("STUB: not implemented");
     }
-    
-    HttpRequest getVariablesRequest = HttpRequest.newBuilder()
-        .uri(URI.create(config.getEnvironmentVariablesUrl()))
-        .headers(headers.toArray(new String[0]))
-        .GET()
-        .build();
-    return getVariablesRequest;
-  }
-  
-  @SuppressWarnings("unused")
-  private static class RefreshM2mTokenRequest {
-    public String client_id;
-    public String client_secret;
-    public String audience;
-    public String grant_type = "client_credentials";
-  }
 
-  private void refreshM2mToken() throws IOException, InterruptedException {
-    RefreshM2mTokenRequest request = new RefreshM2mTokenRequest();
-    request.client_id = config.getEnvironmentVariablesM2mClientId();
-    request.client_secret = config.getEnvironmentVariablesM2mClientSecret();
-    request.audience = config.getEnvironmentVariablesM2mAudience();
-    
-    HttpRequest getTokenRequest = 
-        HttpRequest.newBuilder()
-            .uri(URI.create(config.getEnvironmentVariablesM2mBaseUrl()))
-            .POST(BodyPublishers.ofString(objectMapper.writeValueAsString(request)))
-            .headers("Accept", "application/json", "Content-Type", "application/json")
-            .build();
-    String response = client.send(getTokenRequest, BodyHandlers.ofString()).body();
-    
-    JsonNode responseJson = objectMapper.readTree(response);
-    cachedM2mToken = responseJson.get("token_type").asText() + " " + responseJson.get("access_token").asText();
-  }  
+    private HttpRequest createHttpRequest() throws IOException, InterruptedException {
+        ArrayList<String> headers = new ArrayList<String>();
+        headers.add("Accept");
+        headers.add("application/json");
+        if (config.isEnvironmentVariablesM2mBaseUrlSet()) {
+            if (cachedM2mToken == null) {
+                refreshM2mToken();
+            }
+            headers.add("Authorization");
+            headers.add(cachedM2mToken);
+        }
+        HttpRequest getVariablesRequest = HttpRequest.newBuilder().uri(URI.create(config.getEnvironmentVariablesUrl())).headers(headers.toArray(new String[0])).GET().build();
+        return getVariablesRequest;
+    }
+
+    @SuppressWarnings("unused")
+    private static class RefreshM2mTokenRequest {
+
+        public String client_id;
+
+        public String client_secret;
+
+        public String audience;
+
+        public String grant_type = "client_credentials";
+    }
+
+    private void refreshM2mToken() throws IOException, InterruptedException {
+        RefreshM2mTokenRequest request = new RefreshM2mTokenRequest();
+        request.client_id = config.getEnvironmentVariablesM2mClientId();
+        request.client_secret = config.getEnvironmentVariablesM2mClientSecret();
+        request.audience = config.getEnvironmentVariablesM2mAudience();
+        HttpRequest getTokenRequest = HttpRequest.newBuilder().uri(URI.create(config.getEnvironmentVariablesM2mBaseUrl())).POST(BodyPublishers.ofString(objectMapper.writeValueAsString(request))).headers("Accept", "application/json", "Content-Type", "application/json").build();
+        String response = client.send(getTokenRequest, BodyHandlers.ofString()).body();
+        JsonNode responseJson = objectMapper.readTree(response);
+        cachedM2mToken = responseJson.get("token_type").asText() + " " + responseJson.get("access_token").asText();
+    }
 }
